@@ -20,6 +20,20 @@ describe('Database', () => {
     rmSync(tempDir, { recursive: true });
   });
 
+  it('should configure sqlite for safer concurrent access', () => {
+    const internalDb = (db as unknown as { db: { query: <T = unknown>(sql: string) => { get: () => T | null } } }).db;
+
+    const journalMode = internalDb
+      .query<{ journal_mode: string }>('PRAGMA journal_mode')
+      .get();
+    const busyTimeout = internalDb
+      .query<{ timeout: number }>('PRAGMA busy_timeout')
+      .get();
+
+    assert.strictEqual(journalMode?.journal_mode.toLowerCase(), 'wal');
+    assert.strictEqual(busyTimeout?.timeout, 5000);
+  });
+
   describe('Messages', () => {
     it('should save a message', () => {
       const message = {

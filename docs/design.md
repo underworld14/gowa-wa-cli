@@ -11,7 +11,7 @@ The implementation uses polling and explicit sync, not WebSocket ingestion. GOWA
 Core modules:
 
 1. `src/gowa-client.ts`
-   Current GOWA HTTP client for chats, messages, groups, contacts, user lookup, and send message.
+   Current GOWA HTTP client for devices/auth, chats, messages, groups, contacts, user lookup, and send message.
 2. `src/database.ts`
    SQLite layer built on `bun:sqlite`.
 3. `src/commands/*`
@@ -20,6 +20,10 @@ Core modules:
    Polling loop that runs sync first, then unread reporting.
 5. `src/contact-store.ts`
    Shared contact upsert/enrichment helpers.
+6. `src/qr.ts`
+   QR artifact utilities for fetching, saving, decoding, and terminal rendering.
+7. `src/commands/server.ts`
+   Local Docker bootstrap/orchestration wrappers for the optional bundled GOWA runtime.
 
 ## Data Model
 
@@ -47,11 +51,22 @@ Core modules:
 
 Primary commands:
 
+- `auth init`
+- `auth login`
+- `auth pair`
+- `auth status`
+- `auth logout`
 - `send`
 - `read`
 - `summary`
 - `unread`
 - `sync`
+- `server init`
+- `server up`
+- `server down`
+- `server status`
+- `server logs`
+- `server ps`
 - `daemon`
 - `config`
 - `contacts list`
@@ -75,6 +90,21 @@ Primary commands:
 - `daemon` calls sync before unread reporting
 - `read` and `summary` do not mark chats as read
 
+## Auth Model
+
+- One primary device is configured through `gowa.deviceId`
+- `auth init` creates and persists the primary device slot
+- `auth login` starts QR login, saves a PNG/JPG artifact, and renders terminal QR when decode succeeds
+- `auth pair` requests a pairing code using an explicit phone number
+- `auth status` and `auth logout` operate on the configured primary device
+
+## Local Docker Bootstrap
+
+- `server init` materializes `compose.yml` and `.env` under `~/.gowa-cli/runtime/`
+- the generated env pins a specific GOWA image tag instead of floating on `latest`
+- `server up/down/status/logs/ps` call `docker compose` against those generated files
+- the bundled bootstrap is optional and local-dev focused; normal API commands remain server-agnostic
+
 ## Agent Contract
 
 - human output remains default
@@ -92,3 +122,8 @@ Primary commands:
 - `GET /user/my/contacts`
 - `GET /user/check`
 - `GET /user/info`
+- `POST /devices`
+- `GET /devices/{device_id}/login`
+- `POST /devices/{device_id}/login/code`
+- `GET /devices/{device_id}/status`
+- `POST /devices/{device_id}/logout`

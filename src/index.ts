@@ -14,11 +14,26 @@ import { summaryCommand } from "./commands/summary.js";
 import { unreadCommand } from "./commands/unread.js";
 import { configCommand } from "./commands/config.js";
 import {
+  authInitCommand,
+  authLoginCommand,
+  authLogoutCommand,
+  authPairCommand,
+  authStatusCommand,
+} from "./commands/auth.js";
+import {
   contactsGetCommand,
   contactsListCommand,
   contactsSaveCommand,
   contactsSyncCommand,
 } from "./commands/contacts.js";
+import {
+  serverDownCommand,
+  serverInitCommand,
+  serverLogsCommand,
+  serverPsCommand,
+  serverStatusCommand,
+  serverUpCommand,
+} from "./commands/server.js";
 import { syncCommand } from "./commands/sync.js";
 
 const VERSION = "1.0.0";
@@ -43,6 +58,17 @@ COMMANDS:
   summary
   unread
   sync
+  server init
+  server up
+  server down
+  server status
+  server logs
+  server ps
+  auth init
+  auth login
+  auth pair
+  auth status
+  auth logout
   daemon
   config
   contacts list
@@ -136,6 +162,79 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
           limit: args.limit
             ? parseInt(String(args.limit), 10)
             : config.sync.defaultMessageLimit,
+        });
+        break;
+
+      case "server init":
+        result = await serverInitCommand(config, {
+          force: Boolean(args.force),
+        });
+        break;
+
+      case "server up":
+        result = await serverUpCommand(config, {
+          json: jsonOutput,
+        });
+        break;
+
+      case "server down":
+        result = await serverDownCommand(config, {
+          json: jsonOutput,
+        });
+        break;
+
+      case "server status":
+        result = await serverStatusCommand(config, {
+          json: jsonOutput,
+        });
+        break;
+
+      case "server logs":
+        result = await serverLogsCommand(config, {
+          follow: Boolean(args.follow),
+          tail: args.tail ? parseInt(String(args.tail), 10) : undefined,
+          json: jsonOutput,
+        });
+        break;
+
+      case "server ps":
+        result = await serverPsCommand(config, {
+          json: jsonOutput,
+        });
+        break;
+
+      case "auth init":
+        result = await authInitCommand(client, config, {
+          configPath,
+          deviceId: args.device_id as string | undefined,
+        });
+        break;
+
+      case "auth login":
+        result = await authLoginCommand(client, config, {
+          deviceId: args.device_id as string | undefined,
+          save: args.save as string | undefined,
+          format: (args.format as "png" | "jpg" | undefined),
+          terminal: args.terminal === undefined ? undefined : Boolean(args.terminal),
+        });
+        break;
+
+      case "auth pair":
+        result = await authPairCommand(client, config, {
+          deviceId: args.device_id as string | undefined,
+          phone: String(args.phone || ""),
+        });
+        break;
+
+      case "auth status":
+        result = await authStatusCommand(client, config, {
+          deviceId: args.device_id as string | undefined,
+        });
+        break;
+
+      case "auth logout":
+        result = await authLogoutCommand(client, config, {
+          deviceId: args.device_id as string | undefined,
         });
         break;
 

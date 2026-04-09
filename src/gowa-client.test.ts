@@ -43,12 +43,12 @@ describe('GowaClient', () => {
     );
   });
 
-  it('should build chat messages endpoint with encoded jid', () => {
+  it('should build chat messages endpoint with raw jid path', () => {
     client = new GowaClient(baseUrl);
     const url = client.buildChatMessagesUrl('628123456789@s.whatsapp.net', { limit: 10 });
     assert.strictEqual(
       url,
-      'http://localhost:3000/chat/628123456789%40s.whatsapp.net/messages?limit=10'
+      'http://localhost:3000/chat/628123456789@s.whatsapp.net/messages?limit=10'
     );
   });
 
@@ -57,5 +57,50 @@ describe('GowaClient', () => {
     const headers = (client as any).getHeaders();
     assert.strictEqual(headers['X-Device-Id'], 'device-1');
     assert.ok(String(headers.Authorization).startsWith('Basic '));
+  });
+
+  it('should build device login endpoint', () => {
+    client = new GowaClient(baseUrl);
+    const url = client.buildDeviceLoginUrl('primary-device');
+    assert.strictEqual(url, 'http://localhost:3000/devices/primary-device/login');
+  });
+
+  it('should build device status endpoint', () => {
+    client = new GowaClient(baseUrl);
+    const url = client.buildDeviceStatusUrl('primary-device');
+    assert.strictEqual(url, 'http://localhost:3000/devices/primary-device/status');
+  });
+
+  it('should normalize current GOWA message payload fields', async () => {
+    client = new GowaClient(baseUrl);
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = ((async () =>
+      ({
+        ok: true,
+        json: async () => ({
+          code: 'SUCCESS',
+          message: 'Success get chat messages',
+          results: {
+            data: [
+              {
+                id: 'msg-1',
+                chat_jid: '628123456789@s.whatsapp.net',
+                sender_jid: '628123456789@s.whatsapp.net',
+                content: 'Hello',
+                timestamp: '2026-04-09T06:00:41Z',
+                is_from_me: true,
+                media_type: ''
+              }
+            ]
+          }
+        })
+      }) as any) as unknown) as typeof fetch;
+
+    const response = await client.getChatMessages('628123456789@s.whatsapp.net', { limit: 1 });
+    assert.strictEqual(response.results?.data[0]?.sender, '628123456789@s.whatsapp.net');
+    assert.strictEqual(response.results?.data[0]?.fromMe, true);
+    assert.ok(typeof response.results?.data[0]?.timestamp === 'number');
+
+    globalThis.fetch = originalFetch;
   });
 });

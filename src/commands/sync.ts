@@ -67,12 +67,20 @@ export async function syncCommand(
   client: Pick<GowaClient, 'listChats' | 'getChatMessages' | 'listContacts'>,
   db: Database,
   args: SyncCommandArgs
-): Promise<CommandResult<{ chats_synced: number; messages_synced: number; contacts_synced: number }>> {
+): Promise<CommandResult<{
+  chats_synced: number;
+  messages_synced: number;
+  contacts_synced: number;
+  chats_skipped: number;
+  errors: Array<{ chat_jid: string; error: string }>;
+}>> {
   const scope = args.scope || 'all';
   const messageLimit = args.limit || 50;
   let chatsSynced = 0;
   let messagesSynced = 0;
   let contactsSynced = 0;
+  let chatsSkipped = 0;
+  const errors: Array<{ chat_jid: string; error: string }> = [];
 
   if (scope === 'contacts' || scope === 'all') {
     const contacts = await client.listContacts();
@@ -111,12 +119,20 @@ export async function syncCommand(
         });
       }
 
-      const response = await client.getChatMessages(chat.jid, { limit: messageLimit });
-      const messages = response.results?.data || [];
-      persistMessages(db, chat, messages);
+      try {
+        const response = await client.getChatMessages(chat.jid, { limit: messageLimit });
+        const messages = response.results?.data || [];
+        persistMessages(db, chat, messages);
 
-      chatsSynced += 1;
-      messagesSynced += messages.length;
+        chatsSynced += 1;
+        messagesSynced += messages.length;
+      } catch (error) {
+        chatsSkipped += 1;
+        errors.push({
+          chat_jid: chat.jid,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
     }
 
     db.setSyncState('messages:last_sync_at', new Date().toISOString());
@@ -128,12 +144,15 @@ export async function syncCommand(
     data: {
       chats_synced: chatsSynced,
       messages_synced: messagesSynced,
-      contacts_synced: contactsSynced
+      contacts_synced: contactsSynced,
+      chats_skipped: chatsSkipped,
+      errors
     },
     human: [
       `Synced ${chatsSynced} chat(s)`,
       `Synced ${messagesSynced} message(s)`,
-      `Synced ${contactsSynced} contact(s)`
+      `Synced ${contactsSynced} contact(s)`,
+      ...(chatsSkipped ? [`Skipped ${chatsSkipped} chat(s)`] : [])
     ]
   };
 }

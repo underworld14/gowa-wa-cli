@@ -4,6 +4,14 @@ export type ParsedArgs = {
 
 export function parseArgs(args: string[]): ParsedArgs {
   const result: ParsedArgs = { _: [] };
+
+  const assignValue = (key: string, value: string | boolean) => {
+    result[key] = value;
+    const normalized = key.replace(/-/g, '_');
+    if (normalized !== key) {
+      result[normalized] = value;
+    }
+  };
   
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -15,7 +23,7 @@ export function parseArgs(args: string[]): ParsedArgs {
       if (arg.includes('=')) {
         const [key, ...rest] = arg.slice(2).split('=');
         if (key) {
-          result[key] = rest.join('=');
+          assignValue(key, rest.join('='));
         }
         continue;
       }
@@ -24,20 +32,20 @@ export function parseArgs(args: string[]): ParsedArgs {
       const nextArg = args[i + 1];
       
       if (nextArg && !nextArg.startsWith('--')) {
-        result[key] = nextArg;
+        assignValue(key, nextArg);
         i++; // Skip next argument
       } else {
-        result[key] = true;
+        assignValue(key, true);
       }
     } else if (arg.startsWith('-')) {
       const key = arg.slice(1);
       const nextArg = args[i + 1];
       
       if (nextArg && !nextArg.startsWith('-')) {
-        result[key] = nextArg;
+        assignValue(key, nextArg);
         i++;
       } else {
-        result[key] = true;
+        assignValue(key, true);
       }
     } else {
       (result._ as string[]).push(arg);

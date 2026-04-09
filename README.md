@@ -9,6 +9,7 @@ Personal WhatsApp CLI for Bun, backed by GOWA and a local SQLite cache.
 - Sync chats, messages, and contacts into local SQLite
 - Persist every contact the CLI can access or see through GOWA
 - List, save, sync, and lookup contacts from the local cache
+- Authenticate a primary device with QR login or pairing code
 - Return stable `--json` output for AI agents
 - Run a polling daemon that syncs first, then reports unread state
 
@@ -18,6 +19,7 @@ Personal WhatsApp CLI for Bun, backed by GOWA and a local SQLite cache.
 - GOWA server reachable over HTTP
 - Optional GOWA basic auth
 - Recommended for GOWA v8+: configure `gowa.deviceId` / `GOWA_DEVICE_ID`
+- Docker is required only if you use the bundled `server` bootstrap commands
 
 ## Install
 
@@ -30,6 +32,15 @@ Run directly:
 
 ```bash
 bun src/index.ts help
+```
+
+Local bundled bootstrap:
+
+```bash
+bun run server:init
+bun run server:up
+gowa-cli auth init --device-id "my-device-id"
+gowa-cli auth login --save "$HOME/.gowa-cli/auth/login.png"
 ```
 
 ## Config
@@ -88,6 +99,13 @@ export WA_CLI_DATA_DIR="$HOME/.gowa-cli"
 export WA_CLI_OUTPUT_JSON="true"
 ```
 
+You do not need to keep auth in env for daily usage. Store it in config instead:
+
+```bash
+gowa-cli config --key gowa.basicAuth.username --value "admin"
+gowa-cli config --key gowa.basicAuth.password --value "admin"
+```
+
 ## Commands
 
 ### Messages
@@ -100,6 +118,33 @@ gowa-cli unread
 gowa-cli sync --scope messages --limit 50
 gowa-cli daemon
 ```
+
+### Local GOWA Server Bootstrap
+
+```bash
+gowa-cli server init
+gowa-cli server up
+gowa-cli server status
+gowa-cli server logs --tail 100
+gowa-cli server down
+```
+
+`server init` generates real Docker files at `~/.gowa-cli/runtime/compose.yml` and `~/.gowa-cli/runtime/.env`. The CLI does not bundle Docker itself; it shells out to `docker compose`, so Docker must already be installed on the host.
+
+The generated runtime defaults to a pinned GOWA image tag for stability instead of floating on `latest`.
+
+### Auth
+
+```bash
+gowa-cli auth init --device-id "my-device-id"
+gowa-cli auth login
+gowa-cli auth login --save "/tmp/gowa-login.jpg" --format jpg
+gowa-cli auth pair --phone "628123456789"
+gowa-cli auth status
+gowa-cli auth logout
+```
+
+`auth login` saves a QR image by default under `~/.gowa-cli/auth/` and tries to render a terminal QR when it can decode the QR payload from the fetched image.
 
 ### Contacts
 
@@ -130,6 +175,7 @@ gowa-cli sync --scope all --json
 gowa-cli unread --json
 gowa-cli contacts list --query "alice" --json
 gowa-cli contacts save --phone "628123456789" --name "Alice" --enrich --json
+gowa-cli auth login --save "$HOME/.gowa-cli/auth/login.png" --json
 ```
 
 JSON shape:
@@ -160,6 +206,7 @@ Error shape:
 Agent rules:
 
 - Run `sync` before workflows that need fresh unread or contact data.
+- Use `auth login --save ... --json` when an agent needs a QR image to forward to Telegram/OpenClaw.
 - Treat SQLite as cache plus lookup layer, not upstream truth.
 - Contacts are auto-upserted when seen during read, summary, sync, or explicit contact operations.
 - Manual contact names override synced GOWA names.
@@ -181,12 +228,18 @@ Main tables:
 - `contacts`
 - `sync_state`
 
+Auth artifacts:
+
+- QR files are saved under `~/.gowa-cli/auth/` by default
+- Docker runtime bootstrap files are generated under `~/.gowa-cli/runtime/`
+
 ## Development
 
 ```bash
 bun test
 bun run typecheck
 bun run build
+bun run server:init
 ```
 
 ## GOWA Endpoints Used
@@ -200,3 +253,8 @@ bun run build
 - `GET /user/my/contacts`
 - `GET /user/check`
 - `GET /user/info`
+- `POST /devices`
+- `GET /devices/{device_id}/login`
+- `POST /devices/{device_id}/login/code`
+- `GET /devices/{device_id}/status`
+- `POST /devices/{device_id}/logout`

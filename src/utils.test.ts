@@ -22,6 +22,13 @@ describe('Utils', () => {
       const parsed = parseArgs(args);
       assert.strictEqual(parsed.daemon, true);
     });
+
+    it('should alias kebab-case flags to underscore keys', () => {
+      const args = ['--device-id', 'primary-device'];
+      const parsed = parseArgs(args);
+      assert.strictEqual(parsed['device-id'], 'primary-device');
+      assert.strictEqual(parsed.device_id, 'primary-device');
+    });
   });
 
   describe('formatPhoneNumber', () => {

@@ -12,6 +12,11 @@
     "start": "bun src/index.ts",
     "dev": "bun --watch src/index.ts",
     "build": "bun build --compile src/index.ts --outfile dist/gowa-cli",
+    "server:init": "bun src/index.ts server init",
+    "server:up": "bun src/index.ts server up",
+    "server:down": "bun src/index.ts server down",
+    "server:status": "bun src/index.ts server status",
+    "server:logs": "bun src/index.ts server logs",
     "test": "bun test",
     "typecheck": "bunx tsc --noEmit"
   },
@@ -21,10 +26,17 @@
   "engines": {
     "bun": ">=1.3.0"
   },
-  "dependencies": {},
+  "dependencies": {
+    "jimp": "^1.6.0",
+    "jsqr": "^1.4.0",
+    "qrcode": "^1.5.4",
+    "qrcode-terminal": "^0.12.0"
+  },
   "devDependencies": {
     "@types/bun": "latest",
     "@types/node": "^20.11.0",
+    "@types/qrcode": "^1.5.5",
+    "@types/qrcode-terminal": "^0.12.2",
     "typescript": "^5.3.0"
   }
 }

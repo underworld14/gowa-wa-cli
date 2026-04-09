@@ -66,4 +66,58 @@ describe('syncCommand', () => {
     assert.strictEqual(db.getUnreadCount(), 1);
     assert.ok(db.getContactByJid('628123456789@s.whatsapp.net'));
   });
+
+  it('should skip chats that fail to fetch while continuing the rest of sync', async () => {
+    const client = {
+      listChats: async () => ([
+        {
+          jid: '628111111111@s.whatsapp.net',
+          name: 'Broken Chat',
+          unread_count: 1,
+          last_message_time: '2026-04-09T10:00:00Z'
+        },
+        {
+          jid: '628222222222@s.whatsapp.net',
+          name: 'Healthy Chat',
+          unread_count: 1,
+          last_message_time: '2026-04-09T10:01:00Z'
+        }
+      ]),
+      getChatMessages: async (jid: string) => {
+        if (jid === '628111111111@s.whatsapp.net') {
+          throw new Error('chat not found');
+        }
+
+        return {
+          results: {
+            data: [
+              {
+                id: 'msg-healthy',
+                sender: '628222222222@s.whatsapp.net',
+                fromMe: false,
+                content: 'Healthy',
+                timestamp: 1712656800,
+                isMedia: false,
+                from_name: 'Healthy Chat'
+              }
+            ]
+          }
+        };
+      },
+      listContacts: async () => ([])
+    } as any;
+
+    const result = await syncCommand(client, db, {
+      scope: 'messages',
+      limit: 10,
+      json: true
+    });
+
+    assert.strictEqual(result.ok, true);
+    assert.strictEqual(result.data.chats_synced, 1);
+    assert.strictEqual(result.data.messages_synced, 1);
+    assert.strictEqual(result.data.chats_skipped, 1);
+    assert.strictEqual(result.data.errors.length, 1);
+    assert.match(result.data.errors[0]!.error, /chat not found/);
+  });
 });

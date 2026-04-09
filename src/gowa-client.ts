@@ -70,6 +70,32 @@ export interface StatusResponse {
   };
 }
 
+export interface DeviceInfo {
+  id: string;
+  state?: string;
+  phone_number?: string;
+  display_name?: string;
+  jid?: string;
+  created_at?: string;
+}
+
+export interface DeviceLoginInfo {
+  device_id?: string;
+  qr_duration?: number;
+  qr_link?: string;
+  qrCode?: string;
+}
+
+export interface DeviceStatusInfo {
+  device_id: string;
+  is_connected: boolean;
+  is_logged_in: boolean;
+}
+
+export interface PairCodeInfo {
+  pair_code?: string;
+}
+
 type ChatQuery = {
   limit?: number;
   offset?: number;
@@ -138,8 +164,7 @@ export class GowaClient {
 
   buildChatMessagesUrl(chatId: string, query: MessageQuery = {}): string {
     const jid = this.formatPhoneToJid(chatId);
-    const encoded = encodeURIComponent(jid);
-    const url = new URL(this.buildUrl(`/chat/${encoded}/messages`));
+    const url = new URL(this.buildUrl(`/chat/${jid}/messages`));
     if (query.limit) url.searchParams.set('limit', String(query.limit));
     if (query.mediaOnly) url.searchParams.set('media_only', 'true');
     if (query.search) url.searchParams.set('search', query.search);
@@ -148,13 +173,22 @@ export class GowaClient {
     return url.toString();
   }
 
+  buildDeviceLoginUrl(deviceId: string): string {
+    return this.buildUrl(`/devices/${encodeURIComponent(deviceId)}/login`);
+  }
+
+  buildDeviceStatusUrl(deviceId: string): string {
+    return this.buildUrl(`/devices/${encodeURIComponent(deviceId)}/status`);
+  }
+
   private async request<T>(url: string, init?: RequestInit): Promise<T> {
+    const mergedHeaders = {
+      ...this.getHeaders(),
+      ...(init?.headers as Record<string, string> | undefined)
+    };
     const response = await fetch(url, {
       ...init,
-      headers: {
-        ...this.getHeaders(),
-        ...(init?.headers as Record<string, string> | undefined)
-      }
+      headers: mergedHeaders
     });
 
     if (!response.ok) {
@@ -166,6 +200,80 @@ export class GowaClient {
 
   async checkStatus(): Promise<StatusResponse> {
     return this.request<StatusResponse>(this.buildUrl('/app/status'));
+  }
+
+  async createDevice(deviceId?: string): Promise<DeviceInfo> {
+    const data = await this.request<Record<string, any>>(this.buildUrl('/devices'), {
+      method: 'POST',
+      body: JSON.stringify(deviceId ? { device_id: deviceId } : {})
+    });
+
+    const device = data.results || data.device || data;
+    return {
+      id: device.id || device.device_id || deviceId || 'primary-device',
+      state: device.state,
+      phone_number: device.phone_number,
+      display_name: device.display_name,
+      jid: device.jid,
+      created_at: device.created_at
+    };
+  }
+
+  async startDeviceLogin(deviceId: string): Promise<DeviceLoginInfo> {
+    const data = await this.request<Record<string, any>>(this.buildDeviceLoginUrl(deviceId));
+    const login = data.results || data;
+    return {
+      device_id: login.device_id || deviceId,
+      qr_duration: login.qr_duration,
+      qr_link: login.qr_link,
+      qrCode: login.qrCode || login.qr_code
+    };
+  }
+
+  async startAppLogin(deviceId: string): Promise<DeviceLoginInfo> {
+    const headers = this.getHeaders();
+    delete headers['X-Device-Id'];
+    const url = new URL(this.buildUrl('/app/login'));
+    url.searchParams.set('device_id', deviceId);
+    const data = await this.request<Record<string, any>>(url.toString(), {
+      headers
+    });
+    const login = data.results || data;
+    return {
+      device_id: login.device_id,
+      qr_duration: login.qr_duration,
+      qr_link: login.qr_link,
+      qrCode: login.qrCode || login.qr_code
+    };
+  }
+
+  async generatePairingCode(deviceId: string, phone: string): Promise<PairCodeInfo> {
+    const url = new URL(this.buildUrl(`/devices/${encodeURIComponent(deviceId)}/login/code`));
+    url.searchParams.set('phone', phone.replace(/\D/g, ''));
+    const data = await this.request<Record<string, any>>(url.toString(), {
+      method: 'POST'
+    });
+    const pair = data.results || data;
+    return {
+      pair_code: pair.pair_code
+    };
+  }
+
+  async getDeviceStatus(deviceId: string): Promise<DeviceStatusInfo> {
+    const data = await this.request<Record<string, any>>(this.buildDeviceStatusUrl(deviceId));
+    const status = data.results || data;
+    return {
+      device_id: status.device_id || deviceId,
+      is_connected: Boolean(status.is_connected),
+      is_logged_in: Boolean(status.is_logged_in)
+    };
+  }
+
+  async logoutDevice(deviceId: string): Promise<SendMessageResponse> {
+    return this.request<SendMessageResponse>(
+      this.buildUrl(`/devices/${encodeURIComponent(deviceId)}/logout`),
+      { method: 'POST' }
+    );
   }
 
   async sendMessage(phone: string, message: string, replyTo?: string): Promise<SendMessageResponse> {
@@ -194,7 +302,7 @@ export class GowaClient {
       results: {
         data: rawMessages.map((item: Record<string, any>) => ({
           id: item.id || item.message_id,
-          sender: item.sender || item.from,
+          sender: item.sender || item.sender_jid || item.from,
           fromMe: Boolean(item.fromMe ?? item.from_me ?? item.is_from_me),
           content: item.content ?? item.message,
           timestamp: typeof item.timestamp === 'string'

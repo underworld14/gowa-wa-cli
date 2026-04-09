@@ -8,6 +8,7 @@ This repository is a Bun-based CLI for GOWA with a local SQLite cache.
 - `src/commands/` holds CLI command handlers such as `send`, `read`, `sync`, and `contacts`.
 - `src/gowa-client.ts` wraps the GOWA HTTP API.
 - `src/database.ts` manages SQLite tables for chats, messages, contacts, and sync state.
+- `src/commands/server.ts` owns the optional Docker Compose bootstrap flow for the local GOWA runtime.
 - `src/*.test.ts` contains Bun tests colocated with the related modules.
 - `docs/` contains design notes, agent usage guidance, and review artifacts.
 - `.codex/skills/gowa-cli/SKILL.md` documents the preferred agent workflow for this CLI.
@@ -20,6 +21,8 @@ Use Bun for all local development:
 - `bun test` runs the full test suite.
 - `bun run typecheck` runs TypeScript without emitting files.
 - `bun run build` compiles a native Bun executable to `dist/gowa-cli`.
+- `bun run server:init` writes the local Docker runtime files to `~/.gowa-cli/runtime/`.
+- `bun run server:up` starts the bundled local GOWA container via Docker Compose.
 - `bun src/index.ts help` runs the CLI directly in development.
 
 ## Coding Style & Naming Conventions

@@ -74,6 +74,21 @@ describe('Config', () => {
     assert.strictEqual(saved.output.defaultJson, true);
   });
 
+  it('should persist basic auth credentials in config files', () => {
+    const configPath = join(tempDir, 'config.json');
+    const config: Config = loadConfig({ configPath });
+    config.gowa.basicAuth = {
+      username: 'admin',
+      password: 'secret'
+    };
+
+    saveConfig(configPath, config);
+
+    const saved = loadConfig({ configPath });
+    assert.strictEqual(saved.gowa.basicAuth?.username, 'admin');
+    assert.strictEqual(saved.gowa.basicAuth?.password, 'secret');
+  });
+
   it('should default to the gowa-cli config directory', () => {
     const config = loadConfig();
 

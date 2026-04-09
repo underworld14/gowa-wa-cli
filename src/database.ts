@@ -76,6 +76,11 @@ export class Database {
 
   constructor(dbPath: string) {
     this.db = new SQLiteDatabase(dbPath);
+    this.db.exec(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA busy_timeout = 5000;
+      PRAGMA synchronous = NORMAL;
+    `);
   }
 
   init(): void {
