@@ -1,47 +1,79 @@
-import type { Database } from '../database.js';
 import type { Config } from '../config.js';
+import { getConfigValue, saveConfig, setConfigValue } from '../config.js';
+import type { CommandResult } from '../output.js';
+import { CliError } from '../output.js';
 
 export interface ConfigCommandArgs {
   key?: string;
   value?: string;
   list?: boolean;
+  configPath: string;
+}
+
+function maskConfig(config: Config): Record<string, unknown> {
+  return {
+    ...config,
+    gowa: {
+      ...config.gowa,
+      basicAuth: config.gowa.basicAuth
+        ? {
+            username: config.gowa.basicAuth.username,
+            password: config.gowa.basicAuth.password ? '***' : ''
+          }
+        : undefined
+    }
+  };
 }
 
 export async function configCommand(
-  db: Database,
   config: Config,
   args: ConfigCommandArgs
-): Promise<void> {
+): Promise<CommandResult<{ config?: Record<string, unknown>; key?: string; value?: unknown }>> {
   if (args.list || (!args.key && !args.value)) {
-    // Show all config
-    console.log('📋 Current Configuration:\n');
-    console.log('GOWA Settings:');
-    console.log(`  URL: ${config.gowa.url}`);
-    console.log(`  Auth: ${config.gowa.basicAuth ? '✅ Configured' : '❌ Not configured'}`);
-    console.log('\nApp Settings:');
-    console.log(`  Data Directory: ${config.app.dataDir}`);
-    console.log(`  Check Interval: ${config.app.checkIntervalMinutes} minutes`);
-    console.log('\nNotification Settings:');
-    console.log(`  Enabled: ${config.notifications.enabled ? '✅' : '❌'}`);
-    console.log(`  Unread Threshold: ${config.notifications.unreadThreshold}`);
-    return;
+    return {
+      ok: true,
+      command: 'config',
+      data: {
+        config: maskConfig(config)
+      },
+      human: [
+        '📋 Current configuration',
+        `GOWA URL: ${config.gowa.url}`,
+        `Device ID: ${config.gowa.deviceId || '(not set)'}`,
+        `Data dir: ${config.app.dataDir}`,
+        `Check interval: ${config.app.checkIntervalMinutes} minute(s)`,
+        `Notifications: ${config.notifications.enabled ? 'enabled' : 'disabled'}`
+      ]
+    };
   }
 
   if (args.key && !args.value) {
-    // Get specific config
-    const value = db.getConfig(args.key);
-    if (value !== null) {
-      console.log(`${args.key} = ${value}`);
-    } else {
-      console.log(`${args.key} is not set`);
-    }
-    return;
+    const value = getConfigValue(config, args.key);
+    return {
+      ok: true,
+      command: 'config',
+      data: {
+        key: args.key,
+        value
+      },
+      human: [`${args.key} = ${value === undefined ? '(not set)' : String(value)}`]
+    };
   }
 
-  if (args.key && args.value) {
-    // Set config
-    db.setConfig(args.key, String(args.value));
-    console.log(`✅ Set ${args.key} = ${args.value}`);
-    return;
+  if (!args.key || !args.value) {
+    throw new CliError('INVALID_CONFIG_ARGS', 'Both --key and --value are required to update config');
   }
+
+  const nextConfig = setConfigValue(config, args.key, args.value);
+  saveConfig(args.configPath, nextConfig);
+
+  return {
+    ok: true,
+    command: 'config',
+    data: {
+      key: args.key,
+      value: getConfigValue(nextConfig, args.key)
+    },
+    human: [`Saved ${args.key}`]
+  };
 }

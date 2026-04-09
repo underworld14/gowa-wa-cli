@@ -1,194 +1,202 @@
-# 📱 wa-cli - Personal WhatsApp CLI Tool
+# gowa-cli
 
-A personal WhatsApp CLI tool for single-user use, built with Node.js and GOWA (Go WhatsApp Web MultiDevice) REST API.
+Personal WhatsApp CLI for Bun, backed by GOWA and a local SQLite cache.
 
 ## Features
 
-- ✅ **Send & Read Messages** - Send messages and read chat history
-- ✅ **Group Chat Summary** - Get summary of group conversations with sender stats
-- ✅ **Unread Messages Summary** - View all unread messages across chats
-- ✅ **Hourly Reminder** - Background daemon to check unread messages every hour
-- ✅ **SQLite Storage** - Local database for message caching and offline access
+- Send messages through GOWA
+- Read chats and summarize groups using current GOWA endpoints
+- Sync chats, messages, and contacts into local SQLite
+- Persist every contact the CLI can access or see through GOWA
+- List, save, sync, and lookup contacts from the local cache
+- Return stable `--json` output for AI agents
+- Run a polling daemon that syncs first, then reports unread state
 
-## Prerequisites
+## Runtime
 
-1. **Node.js** 18+ and npm
-2. **GOWA Server** running (Go WhatsApp Web MultiDevice)
-   - See: https://github.com/aldinokemal/go-whatsapp-web-multidevice
-   - Default: runs on http://localhost:3000
+- Bun `>=1.3`
+- GOWA server reachable over HTTP
+- Optional GOWA basic auth
+- Recommended for GOWA v8+: configure `gowa.deviceId` / `GOWA_DEVICE_ID`
 
-## Installation
-
-```bash
-# Clone or download the project
-cd wa-cli
-
-# Install dependencies
-npm install
-
-# Build the project
-npm run build
-
-# Optional: Link globally
-npm link
-```
-
-## Configuration
-
-### Environment Variables
+## Install
 
 ```bash
-export GOWA_URL="http://localhost:3000"           # GOWA server URL
-export GOWA_USERNAME="admin"                       # Basic auth username (if enabled)
-export GOWA_PASSWORD="secret"                      # Basic auth password (if enabled)
-export WA_CLI_DATA_DIR="~/.wa-cli"                 # Data directory
-export WA_CLI_CHECK_INTERVAL="60"                  # Reminder check interval (minutes)
-export WA_CLI_NOTIFICATIONS="true"                 # Enable notifications
+bun install
+bun run build
 ```
 
-### Config File
+Run directly:
 
-Create `~/.wa-cli/config.json`:
+```bash
+bun src/index.ts help
+```
+
+## Config
+
+Default config path:
+
+```text
+~/.gowa-cli/config.json
+```
+
+Precedence:
+
+1. CLI flags
+2. Environment variables
+3. Config file
+
+Example config:
 
 ```json
 {
   "gowa": {
     "url": "http://localhost:3000",
+    "deviceId": "my-device-id",
     "basicAuth": {
       "username": "admin",
       "password": "secret"
     }
   },
   "app": {
-    "dataDir": "~/.wa-cli",
+    "dataDir": "~/.gowa-cli",
     "checkIntervalMinutes": 60
   },
   "notifications": {
     "enabled": true,
     "unreadThreshold": 1
+  },
+  "sync": {
+    "pollIntervalMinutes": 60,
+    "defaultMessageLimit": 50,
+    "contactAutoUpsert": true
+  },
+  "output": {
+    "defaultJson": false
   }
 }
 ```
 
-## Usage
-
-### Send Message
+Useful env vars:
 
 ```bash
-wa-cli send --to "628123456789" --message "Hello there!"
+export GOWA_URL="http://localhost:3000"
+export GOWA_USERNAME="admin"
+export GOWA_PASSWORD="secret"
+export GOWA_DEVICE_ID="my-device-id"
+export WA_CLI_DATA_DIR="$HOME/.gowa-cli"
+export WA_CLI_OUTPUT_JSON="true"
 ```
 
-### Read Chat History
+## Commands
+
+### Messages
 
 ```bash
-# Read last 50 messages (default)
-wa-cli read --chat "628123456789"
-
-# Read last 20 messages
-wa-cli read --chat "628123456789" --limit 20
+gowa-cli send --to "628123456789" --message "Hello"
+gowa-cli read --chat "628123456789" --limit 20
+gowa-cli summary --group "Ops Team" --limit 50
+gowa-cli unread
+gowa-cli sync --scope messages --limit 50
+gowa-cli daemon
 ```
 
-### Group Summary
+### Contacts
 
 ```bash
-# Get summary of a group chat
-wa-cli summary --group "My Group Name"
-
-# Get summary with custom limit
-wa-cli summary --group "My Group Name" --limit 100
+gowa-cli contacts sync
+gowa-cli contacts list
+gowa-cli contacts list --query "alice"
+gowa-cli contacts save --phone "628123456789" --name "Alice" --enrich
+gowa-cli contacts get --phone "628123456789"
 ```
 
-### Check Unread Messages
+### Config
 
 ```bash
-wa-cli unread
+gowa-cli config
+gowa-cli config --key gowa.url --value "http://localhost:3000"
+gowa-cli config --key output.defaultJson
 ```
 
-### Start Reminder Daemon
+## Agent Usage
+
+For automation, always prefer `--json`.
+
+Examples:
 
 ```bash
-# Start background daemon to check unread messages every hour
-wa-cli daemon
-
-# The daemon will print notifications like:
-# 🔔 You have 5 unread message(s) from 2 chat(s)
+gowa-cli sync --scope all --json
+gowa-cli unread --json
+gowa-cli contacts list --query "alice" --json
+gowa-cli contacts save --phone "628123456789" --name "Alice" --enrich --json
 ```
 
-### View/Set Configuration
+JSON shape:
 
-```bash
-# View current config
-wa-cli config
-
-# Set a config value
-wa-cli config --key gowa.url --value "http://localhost:3000"
+```json
+{
+  "ok": true,
+  "command": "contacts list",
+  "data": {},
+  "meta": {}
+}
 ```
 
-### Help
+Error shape:
 
-```bash
-wa-cli help
-wa-cli --help
+```json
+{
+  "ok": false,
+  "command": "contacts save",
+  "error": {
+    "code": "INVALID_PHONE",
+    "message": "Invalid phone number format",
+    "details": null
+  }
+}
 ```
 
-## Project Structure
+Agent rules:
 
-```
-wa-cli/
-├── src/
-│   ├── index.ts              # CLI entry point
-│   ├── config.ts             # Configuration management
-│   ├── database.ts           # SQLite operations
-│   ├── gowa-client.ts        # GOWA API client
-│   ├── utils.ts              # Utility functions
-│   ├── daemon.ts             # Background reminder service
-│   └── commands/
-│       ├── send.ts           # Send message command
-│       ├── read.ts           # Read chat command
-│       ├── summary.ts        # Group summary command
-│       ├── unread.ts         # Unread messages command
-│       └── config.ts         # Config command
-├── tests/                    # Test files
-├── dist/                     # Compiled output
-├── package.json
-├── tsconfig.json
-├── config.json.template
-└── README.md
+- Run `sync` before workflows that need fresh unread or contact data.
+- Treat SQLite as cache plus lookup layer, not upstream truth.
+- Contacts are auto-upserted when seen during read, summary, sync, or explicit contact operations.
+- Manual contact names override synced GOWA names.
+
+See [docs/agent-usage.md](/Users/izzadev/projects/gowa-wa-cli/docs/agent-usage.md) and [.codex/skills/gowa-cli/SKILL.md](/Users/izzadev/projects/gowa-wa-cli/.codex/skills/gowa-cli/SKILL.md).
+
+## Local Data
+
+SQLite lives in:
+
+```text
+~/.gowa-cli/gowa-cli.db
 ```
 
-## Database Schema
+Main tables:
 
-The tool uses SQLite to store:
-
-- **messages** - All received messages with metadata
-- **chats** - Chat summaries with unread counts
-- **config** - User preferences
-
-Data is stored in `~/.wa-cli/wa-cli.db` by default.
+- `messages`
+- `chats`
+- `contacts`
+- `sync_state`
 
 ## Development
 
 ```bash
-# Run in development mode
-npm run dev
-
-# Run tests
-npm test
-
-# Type check
-npm run typecheck
+bun test
+bun run typecheck
+bun run build
 ```
 
-## GOWA API Integration
+## GOWA Endpoints Used
 
-This CLI uses the following GOWA REST API endpoints:
-
-- `GET /app/status` - Check connection status
-- `POST /send/message` - Send text messages
-- `GET /chat/history` - Get chat history
-- `GET /group/list` - List all groups
-- `GET /chat/list` - List all chats
-
-## License
-
-MIT
+- `GET /app/status`
+- `POST /send/message`
+- `GET /chats`
+- `GET /chat/{chatId}/messages`
+- `GET /user/my/groups`
+- `GET /group/info`
+- `GET /user/my/contacts`
+- `GET /user/check`
+- `GET /user/info`

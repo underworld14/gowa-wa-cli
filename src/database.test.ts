@@ -10,7 +10,7 @@ describe('Database', () => {
   let tempDir: string;
 
   beforeEach(() => {
-    tempDir = mkdtempSync(join(tmpdir(), 'wa-cli-test-'));
+    tempDir = mkdtempSync(join(tmpdir(), 'gowa-cli-test-'));
     db = new Database(join(tempDir, 'test.db'));
     db.init();
   });
@@ -64,7 +64,7 @@ describe('Database', () => {
 
       const messages = db.getMessagesByChat(chatJid, 10);
       assert.strictEqual(messages.length, 2);
-      assert.strictEqual(messages[0].message, 'Message 2'); // Most recent first
+      assert.strictEqual(messages[0]!.message, 'Message 2'); // Most recent first
     });
 
     it('should get unread messages count', () => {
@@ -127,7 +127,7 @@ describe('Database', () => {
 
       const chats = db.getChatsWithUnread();
       assert.strictEqual(chats.length, 1);
-      assert.strictEqual(chats[0].name, 'Test Chat');
+      assert.strictEqual(chats[0]!.name, 'Test Chat');
     });
 
     it('should update unread count', () => {
@@ -143,7 +143,33 @@ describe('Database', () => {
       db.incrementUnreadCount(chatJid);
       
       const chats = db.getChatsWithUnread();
-      assert.strictEqual(chats[0].unread_count, 1);
+      assert.strictEqual(chats[0]!.unread_count, 1);
+    });
+
+    it('should preserve upstream unread count when chat is upserted again', () => {
+      const chatJid = 'chat2@s.whatsapp.net';
+
+      db.upsertChat({
+        jid: chatJid,
+        name: 'Existing Chat',
+        is_group: false,
+        unread_count: 5,
+        last_message: 'Earlier',
+        last_message_time: 1000
+      });
+
+      db.upsertChat({
+        jid: chatJid,
+        name: 'Existing Chat',
+        is_group: false,
+        unread_count: 2,
+        last_message: 'Latest',
+        last_message_time: 2000
+      });
+
+      const chats = db.getChatsWithUnread();
+      assert.strictEqual(chats[0]!.unread_count, 2);
+      assert.strictEqual(chats[0]!.last_message, 'Latest');
     });
   });
 
@@ -157,6 +183,71 @@ describe('Database', () => {
     it('should return null for missing config', () => {
       const value = db.getConfig('nonexistent.key');
       assert.strictEqual(value, null);
+    });
+  });
+
+  describe('Contacts', () => {
+    it('should upsert contacts and preserve manual names during sync updates', () => {
+      db.upsertContact({
+        jid: '628123456789@s.whatsapp.net',
+        phone: '628123456789',
+        custom_name: 'Personal Alias',
+        push_name: 'Push Name',
+        verified_name: 'Verified Name',
+        source: 'manual',
+        is_whatsapp_user: true
+      });
+
+      db.upsertContact({
+        jid: '628123456789@s.whatsapp.net',
+        phone: '628123456789',
+        push_name: 'Updated Push',
+        verified_name: 'Updated Verified',
+        source: 'sync',
+        is_whatsapp_user: true
+      });
+
+      const contact = db.getContactByJid('628123456789@s.whatsapp.net');
+      assert.ok(contact);
+      assert.strictEqual(contact.custom_name, 'Personal Alias');
+      assert.strictEqual(contact.push_name, 'Updated Push');
+      assert.strictEqual(contact.verified_name, 'Updated Verified');
+      assert.strictEqual(contact.display_name, 'Personal Alias');
+    });
+
+    it('should search contacts by phone and effective display name', () => {
+      db.upsertContact({
+        jid: '628123456789@s.whatsapp.net',
+        phone: '628123456789',
+        custom_name: 'Alice Ops',
+        source: 'manual',
+        is_whatsapp_user: true
+      });
+
+      db.upsertContact({
+        jid: '628987654321@s.whatsapp.net',
+        phone: '628987654321',
+        push_name: 'Bob Sales',
+        source: 'sync',
+        is_whatsapp_user: true
+      });
+
+      const byName = db.listContacts('alice');
+      const byPhone = db.listContacts('9876');
+
+      assert.strictEqual(byName.length, 1);
+      assert.strictEqual(byName[0]!.display_name, 'Alice Ops');
+      assert.strictEqual(byPhone.length, 1);
+      assert.strictEqual(byPhone[0]!.display_name, 'Bob Sales');
+    });
+  });
+
+  describe('Sync state', () => {
+    it('should persist and read sync state values', () => {
+      db.setSyncState('contacts:last_sync_at', '2026-04-09T00:00:00.000Z');
+
+      const value = db.getSyncState('contacts:last_sync_at');
+      assert.strictEqual(value, '2026-04-09T00:00:00.000Z');
     });
   });
 });

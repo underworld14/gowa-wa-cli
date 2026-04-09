@@ -1,4 +1,6 @@
 import type { GowaClient } from '../gowa-client.js';
+import type { CommandResult } from '../output.js';
+import { CliError } from '../output.js';
 import { validatePhone } from '../utils.js';
 
 export interface SendCommandArgs {
@@ -7,42 +9,38 @@ export interface SendCommandArgs {
   reply_to?: string;
 }
 
-export async function sendCommand(client: GowaClient, args: SendCommandArgs): Promise<void> {
+export async function sendCommand(
+  client: GowaClient,
+  args: SendCommandArgs
+): Promise<CommandResult<{ to: string; message_id?: string }>> {
   if (!args.to) {
-    console.error('❌ Error: --to is required');
-    console.log('Usage: wa-cli send --to "62812xxxx" --message "Hello"');
-    process.exit(1);
+    throw new CliError('MISSING_TO', '--to is required');
   }
 
   if (!args.message) {
-    console.error('❌ Error: --message is required');
-    console.log('Usage: wa-cli send --to "62812xxxx" --message "Hello"');
-    process.exit(1);
+    throw new CliError('MISSING_MESSAGE', '--message is required');
   }
 
-  const phone = args.to.trim();
-  
-  if (!validatePhone(phone)) {
-    console.error('❌ Error: Invalid phone number format');
-    process.exit(1);
+  if (!validatePhone(args.to)) {
+    throw new CliError('INVALID_PHONE', 'Invalid phone number format');
   }
 
-  try {
-    console.log(`📤 Sending message to ${phone}...`);
-    
-    const response = await client.sendMessage(phone, args.message, args.reply_to);
-    
-    if (response.code === 'SUCCESS') {
-      console.log('✅ Message sent successfully!');
-      if (response.results?.message_id) {
-        console.log(`   Message ID: ${response.results.message_id}`);
-      }
-    } else {
-      console.error(`❌ Failed to send message: ${response.message}`);
-      process.exit(1);
-    }
-  } catch (error) {
-    console.error('❌ Error sending message:', error instanceof Error ? error.message : String(error));
-    process.exit(1);
+  const response = await client.sendMessage(args.to, args.message, args.reply_to);
+
+  if (response.code !== 'SUCCESS') {
+    throw new CliError('SEND_FAILED', response.message, { details: response });
   }
+
+  return {
+    ok: true,
+    command: 'send',
+    data: {
+      to: args.to.trim(),
+      message_id: response.results?.message_id
+    },
+    human: [
+      `📤 Message sent to ${args.to.trim()}`,
+      ...(response.results?.message_id ? [`Message ID: ${response.results.message_id}`] : [])
+    ]
+  };
 }

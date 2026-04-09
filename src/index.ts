@@ -1,26 +1,29 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
-import { loadConfig } from './config.js';
-import { GowaClient } from './gowa-client.js';
-import { Database } from './database.js';
-import { ReminderDaemon } from './daemon.js';
-import { parseArgs } from './utils.js';
+import { existsSync, mkdirSync } from "fs";
+import { join } from "path";
+import { loadConfig, getDefaultConfigPath } from "./config.js";
+import { GowaClient } from "./gowa-client.js";
+import { Database } from "./database.js";
+import { ReminderDaemon } from "./daemon.js";
+import { parseArgs } from "./utils.js";
+import { renderError, renderResult } from "./output.js";
+import { sendCommand } from "./commands/send.js";
+import { readCommand } from "./commands/read.js";
+import { summaryCommand } from "./commands/summary.js";
+import { unreadCommand } from "./commands/unread.js";
+import { configCommand } from "./commands/config.js";
+import {
+  contactsGetCommand,
+  contactsListCommand,
+  contactsSaveCommand,
+  contactsSyncCommand,
+} from "./commands/contacts.js";
+import { syncCommand } from "./commands/sync.js";
 
-// Commands
-import { sendCommand } from './commands/send.js';
-import { readCommand } from './commands/read.js';
-import { summaryCommand } from './commands/summary.js';
-import { unreadCommand } from './commands/unread.js';
-import { configCommand } from './commands/config.js';
+const VERSION = "1.0.0";
 
-import { mkdirSync, existsSync } from 'fs';
-import { join } from 'path';
-import { homedir } from 'os';
-
-const VERSION = '1.0.0';
-
-function getDataDir(configPath: string): string {
-  const dataDir = configPath.replace(/^~/, homedir());
+function getDataDir(dataDir: string): string {
   if (!existsSync(dataDir)) {
     mkdirSync(dataDir, { recursive: true });
   }
@@ -29,136 +32,169 @@ function getDataDir(configPath: string): string {
 
 function showHelp(): void {
   console.log(`
-📱 wa-cli v${VERSION} - Personal WhatsApp CLI Tool
+📱 gowa-cli v${VERSION}
 
 USAGE:
-  wa-cli <command> [options]
+  gowa-cli <command> [options]
 
 COMMANDS:
-  send      Send a message
-            wa-cli send --to "62812xxxx" --message "Hello"
-
-  read      Read messages from a chat
-            wa-cli read --chat "62812xxxx" [--limit 20]
-
-  summary   Get group chat summary
-            wa-cli summary --group "Group Name" [--limit 50]
-
-  unread    Show all unread messages
-            wa-cli unread
-
-  daemon    Start background reminder service
-            wa-cli daemon
-
-  config    View or set configuration
-            wa-cli config [--list]
-            wa-cli config --key <key> --value <value>
-
-  help      Show this help message
+  send
+  read
+  summary
+  unread
+  sync
+  daemon
+  config
+  contacts list
+  contacts sync
+  contacts save
+  contacts get
 
 OPTIONS:
-  --config  Path to config file (default: ~/.wa-cli/config.json)
+  --config <path>   Config path (default: ${getDefaultConfigPath()})
+  --json            Emit machine-readable JSON output
+  --limit <n>       Limit fetched records
 
-ENVIRONMENT VARIABLES:
-  GOWA_URL              GOWA server URL
-  GOWA_USERNAME         Basic auth username
-  GOWA_PASSWORD         Basic auth password
-  WA_CLI_DATA_DIR       Data directory path
-  WA_CLI_CHECK_INTERVAL Reminder check interval (minutes)
+ENV:
+  GOWA_URL
+  GOWA_USERNAME
+  GOWA_PASSWORD
+  GOWA_DEVICE_ID
+  WA_CLI_DATA_DIR
+  WA_CLI_CHECK_INTERVAL
+  WA_CLI_SYNC_INTERVAL
+  WA_CLI_OUTPUT_JSON
 `);
 }
 
-async function main(): Promise<void> {
-  const args = parseArgs(process.argv.slice(2));
-  
-  // Get command - first non-flag argument
-  const positionalArgs = args._ as string[];
-  const command = positionalArgs[0];
-  
-  // Handle version (check before help)
+export async function main(argv = process.argv.slice(2)): Promise<void> {
+  const args = parseArgs(argv);
+  const positionalArgs = (args._ as string[]) || [];
+  const [command = "", subcommand = ""] = positionalArgs;
+  const commandKey = [command, subcommand].filter(Boolean).join(" ");
+
   if (args.version || args.v) {
-    console.log(`wa-cli v${VERSION}`);
+    console.log(`gowa-cli v${VERSION}`);
     return;
   }
 
-  // Handle help
-  if (!command || command === 'help' || args.help || args.h) {
+  if (!command || command === "help" || args.help || args.h) {
     showHelp();
     return;
   }
 
-  // Load configuration
-  const configPath = args.config as string || undefined;
-  const config = loadConfig(configPath);
+  const configPath = String(args.config || getDefaultConfigPath());
+  const config = loadConfig({ configPath });
+  const jsonOutput = Boolean(args.json) || config.output.defaultJson;
   const dataDir = getDataDir(config.app.dataDir);
-  
-  // Initialize database
-  const db = new Database(join(dataDir, 'wa-cli.db'));
+  const db = new Database(join(dataDir, "gowa-cli.db"));
   db.init();
 
-  // Initialize GOWA client
   const client = new GowaClient(
     config.gowa.url,
     config.gowa.basicAuth?.username,
-    config.gowa.basicAuth?.password
+    config.gowa.basicAuth?.password,
+    config.gowa.deviceId,
   );
 
   try {
-    switch (command) {
-      case 'send':
-        await sendCommand(client, {
-          to: String(args.to || ''),
-          message: String(args.message || ''),
-          reply_to: args.reply_to as string
+    let result;
+
+    switch (commandKey) {
+      case "send":
+        result = await sendCommand(client, {
+          to: String(args.to || ""),
+          message: String(args.message || ""),
+          reply_to: args.reply_to as string | undefined,
         });
         break;
 
-      case 'read':
-        await readCommand(client, db, {
-          chat: String(args.chat || ''),
-          limit: args.limit ? parseInt(String(args.limit), 10) : undefined
+      case "read":
+        result = await readCommand(client, db, {
+          chat: String(args.chat || ""),
+          limit: args.limit ? parseInt(String(args.limit), 10) : undefined,
         });
         break;
 
-      case 'summary':
-        await summaryCommand(client, db, {
-          group: String(args.group || ''),
-          limit: args.limit ? parseInt(String(args.limit), 10) : undefined
+      case "summary":
+        result = await summaryCommand(client, db, {
+          group: String(args.group || ""),
+          limit: args.limit ? parseInt(String(args.limit), 10) : undefined,
         });
         break;
 
-      case 'unread':
-        await unreadCommand(db);
+      case "unread":
+        result = await unreadCommand(db);
         break;
 
-      case 'daemon':
+      case "sync":
+        result = await syncCommand(client, db, {
+          scope:
+            (args.scope as "messages" | "contacts" | "all" | undefined) ||
+            "all",
+          chat: args.chat as string | undefined,
+          limit: args.limit
+            ? parseInt(String(args.limit), 10)
+            : config.sync.defaultMessageLimit,
+        });
+        break;
+
+      case "daemon": {
         const daemon = new ReminderDaemon(client, db, config);
         await daemon.start();
+        return;
+      }
+
+      case "config":
+        result = await configCommand(config, {
+          key: args.key as string | undefined,
+          value: args.value as string | undefined,
+          list: Boolean(args.list || args.l),
+          configPath,
+        });
         break;
 
-      case 'config':
-        await configCommand(db, config, {
-          key: args.key as string,
-          value: args.value as string,
-          list: !!(args.list || args.l)
+      case "contacts list":
+        result = await contactsListCommand(db, {
+          query: args.query as string | undefined,
+          limit: args.limit ? parseInt(String(args.limit), 10) : undefined,
+          json: jsonOutput,
+        });
+        break;
+
+      case "contacts sync":
+        result = await contactsSyncCommand(client, db);
+        break;
+
+      case "contacts save":
+        result = await contactsSaveCommand(client, db, {
+          phone: String(args.phone || ""),
+          name: String(args.name || ""),
+          enrich: Boolean(args.enrich),
+          json: jsonOutput,
+        });
+        break;
+
+      case "contacts get":
+        result = await contactsGetCommand(client, db, {
+          phone: String(args.phone || ""),
+          json: jsonOutput,
         });
         break;
 
       default:
-        console.error(`❌ Unknown command: ${command}`);
-        console.log('\nRun `wa-cli help` for usage information');
-        process.exit(1);
+        throw new Error(`Unknown command: ${commandKey}`);
     }
+
+    renderResult(result, jsonOutput);
   } catch (error) {
-    console.error('❌ Unexpected error:', error instanceof Error ? error.message : String(error));
+    renderError(commandKey || command, error, jsonOutput);
     process.exit(1);
   } finally {
-    // Close database unless daemon is running
-    if (command !== 'daemon') {
+    if (commandKey !== "daemon") {
       db.close();
     }
   }
 }
 
-// Run main
-main();
+void main();

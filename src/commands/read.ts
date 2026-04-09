@@ -1,6 +1,9 @@
-import type { GowaClient } from '../gowa-client.js';
+import type { ChatMessage, GowaClient } from '../gowa-client.js';
 import type { Database } from '../database.js';
-import { formatTimestamp, truncate, formatPhoneNumber } from '../utils.js';
+import type { CommandResult } from '../output.js';
+import { CliError } from '../output.js';
+import { upsertSeenContact } from '../contact-store.js';
+import { formatPhoneNumber, formatTimestamp, truncate } from '../utils.js';
 
 export interface ReadCommandArgs {
   chat: string;
@@ -8,68 +11,61 @@ export interface ReadCommandArgs {
 }
 
 export async function readCommand(
-  client: GowaClient, 
-  db: Database, 
+  client: GowaClient,
+  db: Database,
   args: ReadCommandArgs
-): Promise<void> {
+): Promise<CommandResult<{ chat_jid: string; messages: ChatMessage[] }>> {
   if (!args.chat) {
-    console.error('❌ Error: --chat is required');
-    console.log('Usage: wa-cli read --chat "62812xxxx" [--limit 20]');
-    process.exit(1);
+    throw new CliError('MISSING_CHAT', '--chat is required');
   }
 
   const chatJid = formatPhoneNumber(args.chat);
-  const limit = parseInt(String(args.limit || '50'), 10);
+  const limit = args.limit || 50;
+  const response = await client.getChatMessages(chatJid, { limit });
+  const messages = response.results?.data || [];
 
-  try {
-    console.log(`📖 Reading messages from ${args.chat}...\n`);
+  upsertSeenContact(db, {
+    jid: chatJid,
+    phone: chatJid.replace(/@.+$/, ''),
+    source: 'chat'
+  });
 
-    // Fetch from GOWA API
-    const response = await client.getChatHistory(chatJid, limit);
+  for (const message of messages) {
+    db.saveMessage({
+      message_id: message.id,
+      chat_jid: chatJid,
+      sender_jid: message.sender,
+      sender_name: message.from_name,
+      message: message.content,
+      timestamp: message.timestamp,
+      is_group: chatJid.endsWith('@g.us'),
+      is_read: true,
+      media_type: message.isMedia ? 'media' : undefined
+    });
 
-    if (!response.results?.data || response.results.data.length === 0) {
-      console.log('No messages found.');
-      return;
-    }
-
-    const messages = response.results.data;
-    
-    // Display messages (newest first, so reverse for display)
-    const sortedMessages = [...messages].reverse();
-    
-    console.log(`Found ${messages.length} message(s):\n`);
-    console.log('─'.repeat(60));
-
-    for (const msg of sortedMessages) {
-      const time = formatTimestamp(msg.timestamp);
-      const sender = msg.pushname || msg.from.split('@')[0];
-      const content = truncate(msg.message || '[Media/Other]', 50);
-      
-      console.log(`\n[${time}] ${sender}:`);
-      console.log(`  ${content}`);
-    }
-
-    console.log('\n' + '─'.repeat(60));
-
-    // Save messages to local database
-    for (const msg of messages) {
-      db.saveMessage({
-        message_id: msg.message_id,
-        chat_jid: chatJid,
-        sender_jid: msg.from,
-        sender_name: msg.pushname,
-        message: msg.message,
-        timestamp: msg.timestamp,
-        is_group: false,
-        is_read: true
-      });
-    }
-
-    // Mark as read
-    db.markChatAsRead(chatJid);
-
-  } catch (error) {
-    console.error('❌ Error reading messages:', error instanceof Error ? error.message : String(error));
-    process.exit(1);
+    upsertSeenContact(db, {
+      jid: message.sender,
+      phone: message.sender.replace(/@.+$/, ''),
+      name: message.from_name,
+      source: 'message'
+    });
   }
+
+  return {
+    ok: true,
+    command: 'read',
+    data: {
+      chat_jid: chatJid,
+      messages
+    },
+    human: messages.length
+      ? [
+          `📖 ${messages.length} message(s) from ${chatJid}`,
+          ...messages
+            .slice()
+            .reverse()
+            .map((msg) => `[${formatTimestamp(msg.timestamp)}] ${msg.from_name || msg.sender}: ${truncate(msg.content || '[Media/Other]', 60)}`)
+        ]
+      : ['No messages found.']
+  };
 }

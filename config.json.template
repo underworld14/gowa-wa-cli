@@ -1,17 +1,26 @@
 {
   "gowa": {
     "url": "http://localhost:3000",
+    "deviceId": "my-device-id",
     "basicAuth": {
       "username": "admin",
       "password": "secret"
     }
   },
   "app": {
-    "dataDir": "~/.wa-cli",
+    "dataDir": "~/.gowa-cli",
     "checkIntervalMinutes": 60
   },
   "notifications": {
     "enabled": true,
     "unreadThreshold": 1
+  },
+  "sync": {
+    "pollIntervalMinutes": 60,
+    "defaultMessageLimit": 50,
+    "contactAutoUpsert": true
+  },
+  "output": {
+    "defaultJson": false
   }
 }

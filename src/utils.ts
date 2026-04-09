@@ -7,8 +7,19 @@ export function parseArgs(args: string[]): ParsedArgs {
   
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
+    if (!arg) {
+      continue;
+    }
     
     if (arg.startsWith('--')) {
+      if (arg.includes('=')) {
+        const [key, ...rest] = arg.slice(2).split('=');
+        if (key) {
+          result[key] = rest.join('=');
+        }
+        continue;
+      }
+
       const key = arg.slice(2);
       const nextArg = args[i + 1];
       
@@ -72,4 +83,12 @@ export function truncate(text: string, maxLength: number): string {
   if (!text) return '';
   if (text.length <= maxLength) return text;
   return text.slice(0, maxLength - 3) + '...';
+}
+
+export function normalizePhone(phone: string): string {
+  return phone.replace(/\D/g, '');
+}
+
+export function isGroupJid(jid: string): boolean {
+  return jid.endsWith('@g.us');
 }

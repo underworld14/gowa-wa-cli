@@ -1,113 +1,94 @@
-# WhatsApp CLI Tool - Design Document
+# gowa-cli Design
 
 ## Overview
-Personal WhatsApp CLI tool using GOWA REST API, built with Bun/Node.js and SQLite.
+
+`gowa-cli` is a Bun-native CLI that wraps GOWA and keeps a durable SQLite cache for agent and human workflows.
+
+The implementation uses polling and explicit sync, not WebSocket ingestion. GOWA is the live source of truth; SQLite is the local cache and lookup layer.
 
 ## Architecture
 
-### Core Components
-1. **GowaClient** (`src/gowa-client.ts`) - REST API wrapper for GOWA
-2. **Database** (`src/database.ts`) - SQLite layer for local storage
-3. **CLI Commands** (`src/commands/`) - Individual command handlers
-4. **Daemon** (`src/daemon.ts`) - Background hourly reminder service
+Core modules:
 
-### Database Schema
+1. `src/gowa-client.ts`
+   Current GOWA HTTP client for chats, messages, groups, contacts, user lookup, and send message.
+2. `src/database.ts`
+   SQLite layer built on `bun:sqlite`.
+3. `src/commands/*`
+   Command handlers that return human or JSON-ready results.
+4. `src/daemon.ts`
+   Polling loop that runs sync first, then unread reporting.
+5. `src/contact-store.ts`
+   Shared contact upsert/enrichment helpers.
 
-```sql
--- Messages table
-CREATE TABLE messages (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  message_id TEXT UNIQUE NOT NULL,
-  chat_jid TEXT NOT NULL,
-  sender_jid TEXT NOT NULL,
-  sender_name TEXT,
-  message TEXT,
-  timestamp INTEGER NOT NULL,
-  is_group BOOLEAN DEFAULT FALSE,
-  group_name TEXT,
-  is_read BOOLEAN DEFAULT FALSE,
-  media_type TEXT,
-  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-);
+## Data Model
 
--- Chats table (for quick summary)
-CREATE TABLE chats (
-  jid TEXT PRIMARY KEY,
-  name TEXT,
-  is_group BOOLEAN DEFAULT FALSE,
-  unread_count INTEGER DEFAULT 0,
-  last_message TEXT,
-  last_message_time INTEGER,
-  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-);
+### `messages`
 
--- Config table
-CREATE TABLE config (
-  key TEXT PRIMARY KEY,
-  value TEXT
-);
-```
+- stores fetched message history
+- `is_read` is local cache state derived from sync, not a remote read receipt
 
-### CLI Commands
+### `chats`
 
-| Command | Description | Example |
-|---------|-------------|---------|
-| `send` | Send message to number | `wa-cli send --to "62812xxx" --message "Hello"` |
-| `read` | Read messages from chat | `wa-cli read --chat "62812xxx" --limit 20` |
-| `summary` | Group chat summary | `wa-cli summary --group "Group Name" --limit 50` |
-| `unread` | Show all unread messages | `wa-cli unread` |
-| `daemon` | Start background reminder | `wa-cli daemon` |
-| `config` | Set configuration | `wa-cli config --key gowa.url --value http://localhost:3000` |
+- stores chat metadata and unread counts from upstream sync
 
-### GOWA API Endpoints Used
+### `contacts`
 
-- `GET /app/status` - Check connection
-- `POST /send/message` - Send text message
-- `GET /chat/history` - Get chat history
-- `GET /group/list` - List groups
-- `GET /group/participants` - Get group participants
-- `GET /user/info` - Get user info
-- `GET /chat/list` - List all chats
+- stores any contact explicitly synced, saved, fetched, or seen in messages/chats/groups
+- `custom_name` is manual local naming
+- `push_name` / `verified_name` come from GOWA data
+- effective display name is `custom_name ?? verified_name ?? push_name ?? phone ?? jid`
 
-### WebSocket Events (for real-time updates)
-- `message` - New message received
-- `message.ack` - Message delivered/read receipts
+### `sync_state`
 
-## Project Structure
+- stores lightweight sync checkpoints such as last contacts/messages sync timestamps
 
-```
-wa-cli/
-├── package.json
-├── tsconfig.json
-├── config.json.template
-├── README.md
-├── src/
-│   ├── index.ts              # CLI entry point
-│   ├── config.ts             # Configuration management
-│   ├── gowa-client.ts        # GOWA API client
-│   ├── database.ts           # SQLite operations
-│   ├── daemon.ts             # Background reminder service
-│   └── commands/
-│       ├── send.ts
-│       ├── read.ts
-│       ├── summary.ts
-│       ├── unread.ts
-│       └── config.ts
-└── tests/
-    ├── gowa-client.test.ts
-    ├── database.test.ts
-    └── commands.test.ts
-```
+## CLI Surface
 
-## Implementation Tasks
+Primary commands:
 
-1. **Setup** - package.json, tsconfig.json, dependencies
-2. **Config Module** - Configuration management
-3. **Database Module** - SQLite schema and operations
-4. **GowaClient Module** - REST API wrapper with fetch
-5. **Send Command** - Send messages
-6. **Read Command** - Read chat history
-7. **Summary Command** - Group chat summary
-8. **Unread Command** - Unread messages list
-9. **Daemon** - Background hourly reminder
-10. **Integration** - Wire everything together
+- `send`
+- `read`
+- `summary`
+- `unread`
+- `sync`
+- `daemon`
+- `config`
+- `contacts list`
+- `contacts sync`
+- `contacts save`
+- `contacts get`
+
+## Contact Persistence Rules
+
+- `contacts sync` imports all contacts reachable from `GET /user/my/contacts`
+- `contacts save` persists a local contact and can enrich via `user/check` and `user/info`
+- `contacts get` resolves local first, then upstream if needed, then persists locally
+- any sender or peer seen during `read`, `summary`, or message sync is auto-upserted into SQLite
+- manual names always win over synced names
+
+## Sync Model
+
+- `sync --scope contacts` refreshes local contacts from GOWA
+- `sync --scope messages` refreshes chats and recent messages
+- `sync --scope all` performs both
+- `daemon` calls sync before unread reporting
+- `read` and `summary` do not mark chats as read
+
+## Agent Contract
+
+- human output remains default
+- `--json` returns a stable envelope for automation
+- agent workflows should run `sync` before relying on unread/contact freshness
+
+## GOWA API Surface
+
+- `GET /app/status`
+- `POST /send/message`
+- `GET /chats`
+- `GET /chat/{chatId}/messages`
+- `GET /user/my/groups`
+- `GET /group/info`
+- `GET /user/my/contacts`
+- `GET /user/check`
+- `GET /user/info`
