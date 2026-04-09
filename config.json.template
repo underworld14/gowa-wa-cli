@@ -1,0 +1,17 @@
+{
+  "gowa": {
+    "url": "http://localhost:3000",
+    "basicAuth": {
+      "username": "admin",
+      "password": "secret"
+    }
+  },
+  "app": {
+    "dataDir": "~/.wa-cli",
+    "checkIntervalMinutes": 60
+  },
+  "notifications": {
+    "enabled": true,
+    "unreadThreshold": 1
+  }
+}
